@@ -115,8 +115,10 @@
 # similarly for other %%{_jvmdir}/{jre,java} and %%{_javadocdir}/{java,java-zip}
 %define is_release_build() %( if [ "%{?1}" == "%{debug_suffix_unquoted}" -o "%{?1}" == "%{fastdebug_suffix_unquoted}" ]; then echo "0" ; else echo "1"; fi )
 
-# while JDK is a techpreview(is_system_jdk=0), some provides are turned off. Once jdk stops to be an techpreview, move it to 1
-# as sytem JDK, we mean any JDK which can run whole system java stack without issues (like bytecode issues, module issues, dependencies...)
+# Indicates whether this is the default JDK on this version of RHEL
+# Only the default/system JDK provides unversioned Provides like 'java', 'jre' and 'java-devel'
+# lts92 keeps java-11 as the system JDK: a security rollforward must not promote java-17
+# to /usr/bin/java (alternatives priority, ghost binaries, unversioned Provides) -- jcollins17 P1
 %global is_system_jdk 0
 
 %global aarch64         aarch64 arm64 armv8
@@ -155,6 +157,8 @@
 %global svml_arches x86_64
 # Set of architectures where we verify backtraces with gdb
 %global gdb_arches %{jit_arches} %{zero_arches}
+# Architecture on which we run Java only tests
+%global jdk_test_arch x86_64
 
 # By default, we build a debug build during main build on JIT architectures
 %if %{with slowdebug}
@@ -240,7 +244,7 @@
 %global vm_variant server
 
 # debugedit tool for rewriting ELF file paths
-%global debugedit %( if [ -f "%{_rpmconfigdir}/debugedit"   ]; then echo "%{_rpmconfigdir}/debugedit" ; else echo "/usr/bin/debugedit"; fi  )
+%global debugedit %{_rpmconfigdir}/debugedit
 
 # Filter out flags from the optflags macro that cause problems with the OpenJDK build
 # We filter out -O flags so that the optimization of HotSpot is not lowered from O3 to O2
@@ -326,8 +330,8 @@
 # New Version-String scheme-style defines
 %global featurever 17
 %global interimver 0
-%global updatever 13
-%global patchver 0
+%global updatever 21
+%global patchver 1
 # buildjdkver is usually same as %%{featurever},
 # but in time of bootstrap of next jdk, it is featurever-1,
 # and this it is better to change it here, on single place
@@ -361,12 +365,12 @@
 %endif
 %endif
 %endif
-%global oj_vendor_version (Red_Hat-%{version}-%{portablerpmrelease})
+%global oj_vendor_version (Red_Hat-%{version}-%{portablerelease})
 
 # Define IcedTea version used for SystemTap tapsets and desktop file
 %global icedteaver      6.0.0pre00-c848b93a8598
 # Define current Git revision for the FIPS support patches
-%global fipsver e893be00150
+%global fipsver 028d2d4a596
 %global javaver         %{featurever}
 %global newjavaver %{featurever}.%{interimver}.%{updatever}.%{patchver}
 
@@ -381,13 +385,10 @@
 %global origin_nice     OpenJDK
 %global top_level_dir_name   %{vcstag}
 %global top_level_dir_name_backup %{top_level_dir_name}-backup
-%global buildver 11
-# rpmrelease numbering must start at 2 to be later than the 9.0 RPM
-%global rpmrelease 3
+%global buildver 2
+%global rpmrelease 2
 # Settings used by the portable build
-%global portablerelease 1.1
-# The portable bakes its own rpmrelease (not the CIQ .1) into the JVM vendor version string.
-%global portablerpmrelease 1
+%global portablerelease 2
 # Portable suffix differs between RHEL and CentOS
 %if 0%{?centos} == 0
 %global portablesuffix %(echo "%{?dist}" | sed "s/^\\.//")
@@ -1116,6 +1117,9 @@ OrderWithRequires: %{name}-headless%{?1}%{?_isa} = %{epoch}:%{version}-%{release
 %if 0%{?rhel} >= 8 || 0%{?fedora} > 0
 Recommends: gtk3%{?_isa}
 %endif
+%if 0%{?rhel} >= 9
+Recommends: pipewire%{?_isa}
+%endif
 
 Provides: java-%{javaver}-%{origin}%{?1} = %{epoch}:%{version}-%{release}
 
@@ -1137,8 +1141,8 @@ Requires: ca-certificates
 # Require javapackages-filesystem for ownership of /usr/lib/jvm/ and macros
 Requires: javapackages-filesystem
 # Require zone-info data provided by tzdata-java sub-package
-# 2024a required as of JDK-8325150
-Requires: tzdata-java >= 2024a
+# 2026f required as of JDK-8396048
+Requires: tzdata-java >= 2026f
 # for support of kernel stream control
 # libsctp.so.1 is being `dlopen`ed on demand
 Requires: lksctp-tools%{?_isa}
@@ -1180,7 +1184,7 @@ Provides: java-headless%{?1} = %{epoch}:%{version}-%{release}
 
 %define java_devel_rpo() %{expand:
 # Requires base package
-Requires: %{name}%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
+Requires:         %{name}%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
 OrderWithRequires: %{name}-headless%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
 # Post requires alternatives to install tool alternatives
 Requires(post):   %{alternatives_requires}
@@ -1201,14 +1205,14 @@ Provides: java-sdk%{?1} = %{epoch}:%{version}-%{release}
 }
 
 %define java_static_libs_rpo() %{expand:
-Requires: %{name}-devel%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
+Requires:         %{name}-devel%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
 OrderWithRequires: %{name}-headless%{?1}%{?_isa} = %{epoch}:%{version}-%{release}
 }
 
 %define java_jmods_rpo() %{expand:
 # Requires devel package
 # as jmods are bytecode, they should be OK without any _isa
-Requires: %{name}-devel%{?1} = %{epoch}:%{version}-%{release}
+Requires:         %{name}-devel%{?1} = %{epoch}:%{version}-%{release}
 OrderWithRequires: %{name}-headless%{?1} = %{epoch}:%{version}-%{release}
 
 Provides: java-%{javaver}-jmods%{?1} = %{epoch}:%{version}-%{release}
@@ -1260,11 +1264,11 @@ Provides: java-%{origin}-src%{?1} = %{epoch}:%{version}-%{release}
 # Prevent brp-java-repack-jars from being run
 %global __jar_repack 0
 
-Name: java-%{javaver}-%{origin}
+Name:    java-%{javaver}-%{origin}
 Version: %{newjavaver}.%{buildver}
-Release: %{?eaprefix}%{rpmrelease}%{?extraver}.2%{?dist}
+Release: %{?eaprefix}%{portablerelease}.%{rpmrelease}%{?extraver}%{?dist}
 # Equivalent for the portable build
-%global prelease %{?eaprefix}%{portablerelease}%{?extraver}
+%global prelease %{?eaprefix}%{portablerelease}.0%{?extraver}
 # java-1.5.0-ibm from jpackage.org set Epoch to 1 for unknown reasons
 # and this change was brought into RHEL-4. java-1.5.0-ibm packages
 # also included the epoch in their virtual provides. This created a
@@ -1275,11 +1279,11 @@ Release: %{?eaprefix}%{rpmrelease}%{?extraver}.2%{?dist}
 # JDK package >= 1.6.0 to 1, and packages referring to JDK virtual
 # provides >= 1.6.0 must specify the epoch, "java >= 1:1.6.0".
 
-Epoch: 1
+Epoch:   1
 Summary: %{origin_nice} %{featurever} Runtime Environment
 # Groups are only used up to RHEL 8 and on Fedora versions prior to F30
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 # HotSpot code is licensed under GPLv2
@@ -1296,8 +1300,8 @@ Group: Development/Languages
 # The test code includes copies of NSS under the Mozilla Public License v2.0
 # The PCSClite headers are under a BSD with advertising license
 # The elliptic curve cryptography (ECC) source code is licensed under the LGPLv2.1 or any later version
-License: ASL 1.1 and ASL 2.0 and BSD and BSD with advertising and GPL+ and GPLv2 and GPLv2 with exceptions and IJG and LGPLv2+ and MIT and MPLv2.0 and Public Domain and W3C and zlib and ISC and FTL and RSA
-URL: http://openjdk.java.net/
+License:  ASL 1.1 and ASL 2.0 and BSD and BSD with advertising and GPL+ and GPLv2 and GPLv2 with exceptions and IJG and LGPLv2+ and MIT and MPLv2.0 and Public Domain and W3C and zlib and ISC and FTL and RSA
+URL:      http://openjdk.java.net/
 
 
 # The source tarball, generated using generate_source_tarball.sh
@@ -1329,12 +1333,16 @@ Source15: TestSecurityProperties.java
 # Ensure vendor settings are correct
 Source16: CheckVendor.java
 
+# Ensure cacerts has no compromised certificates
+Source17: CheckCerts.java
+
 # Ensure translations are available for new timezones
 Source18: TestTranslations.java
 
 # Include portable spec and instructions on how to rebuild
 Source19: README.md
 Source20: java-%{featurever}-openjdk-portable.specfile
+Source21: NEWS
 
 # Setup variables to reference correct sources
 %global releasezip %{_jvmdir}/%{name}-%{version}-%{prelease}.portable.unstripped.jdk%{portabledir}.%{_arch}.tar.xz
@@ -1359,14 +1367,14 @@ Patch1000: rh1648249-add_commented_out_nss_cfg_provider_to_java_security.patch
 Patch600: rh1750419-redhat_alt_java.patch
 
 # Ignore AWTError when assistive technologies are loaded
-Patch1: rh1648242-accessible_toolkit_crash_do_not_break_jvm.patch
+Patch1:    rh1648242-accessible_toolkit_crash_do_not_break_jvm.patch
 
 # Crypto policy and FIPS support patches
 # Patch is generated from the fips-17u tree at https://github.com/rh-openjdk/jdk/tree/fips-17u
-# as follows: git diff %%{vcstag} src make test > fips-17u-$(git show -s --format=%h HEAD).patch
+# as follows: git diff %%{vcstag} src make test > fips-17u-$(git show -s --format=%%h HEAD).patch
 # Diff is limited to src and make subdirectories to exclude .github changes
 # The following list is generated by:
-# git log %%{vcstag}.. --no-merges --format=%s --reverse:
+# git log %%{vcstag}.. --no-merges --format=%%s --reverse
 # Fixes currently included:
 # PR3183, RH1340845: Support Fedora & RHEL system crypto policy
 # PR3695: Allow system crypto policy enforcement to be toggled on/off
@@ -1404,6 +1412,7 @@ Patch1: rh1648242-accessible_toolkit_crash_do_not_break_jvm.patch
 # test/jdk/sun/security/pkcs11/fips/VerifyMissingAttributes.java: fixed jtreg main class (#27)
 # RH1940064: Enable XML Signature provider in FIPS mode (#24)
 # RH2173781: Avoid calling C_GetInfo() too early, before cryptoki is initialized (#26)
+# OPENJDK-4398: Update nss.fips.cfg to grant CKA_SIGN and CKA_ENCRYPT to any CKO_SECRET_KEY (#44)
 Patch1001: fips-%{featurever}u-%{fipsver}.patch
 
 #############################################
@@ -1468,8 +1477,8 @@ BuildRequires: java-%{featurever}-openjdk-portable-misc = %{epoch}:%{version}-%{
 %ifarch %{zero_arches}
 BuildRequires: libffi-devel
 %endif
-# 2024a required as of JDK-8325150
-BuildRequires: tzdata-java >= 2024a
+# 2026f required as of JDK-8396048
+BuildRequires: tzdata-java >= 2026f
 # Earlier versions have a bug in tree vectorization on PPC
 BuildRequires: gcc >= 4.8.3-8
 
@@ -1488,19 +1497,19 @@ BuildRequires: libpng-devel
 BuildRequires: zlib-devel
 %else
 # Version in src/java.desktop/share/native/libfreetype/include/freetype/freetype.h
-Provides: bundled(freetype) = 2.13.0
+Provides: bundled(freetype) = 2.15.0
 # Version in src/java.desktop/share/native/libsplashscreen/giflib/gif_lib.h
-Provides: bundled(giflib) = 5.2.1
+Provides: bundled(giflib) = 6.1.3
 # Version in src/java.desktop/share/native/libharfbuzz/hb-version.h
-Provides: bundled(harfbuzz) = 7.2.0
-# Version in src/java.desktop/share/legal/lcms.md
-Provides: bundled(lcms2) = 2.16.0
+Provides: bundled(harfbuzz) = 14.2.0
+# Version in src/java.desktop/share/native/liblcms/lcms2.h
+Provides: bundled(lcms2) = 2.19.1
 # Version in src/java.desktop/share/native/libjavajpeg/jpeglib.h
 Provides: bundled(libjpeg) = 6b
 # Version in src/java.desktop/share/native/libsplashscreen/libpng/png.h
-Provides: bundled(libpng) = 1.6.39
+Provides: bundled(libpng) = 1.6.59
 # Version in src/java.base/share/native/libzip/zlib/zlib.h
-Provides: bundled(zlib) = 1.3.1
+Provides: bundled(zlib) = 1.3.2
 %endif
 
 # this is always built, also during debug-only build
@@ -1514,7 +1523,7 @@ The %{origin_nice} %{featurever} runtime environment.
 %package slowdebug
 Summary: %{origin_nice} %{featurever} Runtime Environment %{debug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_rpo -- %{debug_suffix_unquoted}}
@@ -1527,7 +1536,7 @@ The %{origin_nice} %{featurever} runtime environment.
 %package fastdebug
 Summary: %{origin_nice} %{featurever} Runtime Environment %{fastdebug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1540,7 +1549,7 @@ The %{origin_nice} %{featurever} runtime environment.
 %package headless
 Summary: %{origin_nice} %{featurever} Headless Runtime Environment
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_headless_rpo %{nil}}
@@ -1553,7 +1562,7 @@ The %{origin_nice} %{featurever} runtime environment without audio and video sup
 %package headless-slowdebug
 Summary: %{origin_nice} %{featurever} Runtime Environment %{debug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_headless_rpo -- %{debug_suffix_unquoted}}
@@ -1567,7 +1576,7 @@ The %{origin_nice} %{featurever} runtime environment without audio and video sup
 %package headless-fastdebug
 Summary: %{origin_nice} %{featurever} Runtime Environment %{fastdebug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_headless_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1581,7 +1590,7 @@ The %{origin_nice} %{featurever} runtime environment without audio and video sup
 %package devel
 Summary: %{origin_nice} %{featurever} Development Environment
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_devel_rpo %{nil}}
@@ -1594,7 +1603,7 @@ The %{origin_nice} %{featurever} development tools.
 %package devel-slowdebug
 Summary: %{origin_nice} %{featurever} Development Environment %{debug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_devel_rpo -- %{debug_suffix_unquoted}}
@@ -1608,7 +1617,7 @@ The %{origin_nice} %{featurever} development tools.
 %package devel-fastdebug
 Summary: %{origin_nice} %{featurever} Development Environment %{fastdebug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Tools
+Group:   Development/Tools
 %endif
 
 %{java_devel_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1659,7 +1668,7 @@ The %{origin_nice} %{featurever} libraries for static linking.
 %package jmods
 Summary: JMods for %{origin_nice} %{featurever}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_jmods_rpo %{nil}}
@@ -1672,7 +1681,7 @@ The JMods for %{origin_nice} %{featurever}.
 %package jmods-slowdebug
 Summary: JMods for %{origin_nice} %{featurever} %{debug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_jmods_rpo -- %{debug_suffix_unquoted}}
@@ -1686,7 +1695,7 @@ The JMods for %{origin_nice} %{featurever}.
 %package jmods-fastdebug
 Summary: JMods for %{origin_nice} %{featurever} %{fastdebug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Tools
+Group:   Development/Tools
 %endif
 
 %{java_jmods_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1700,7 +1709,7 @@ The JMods for %{origin_nice} %{featurever}.
 %package demo
 Summary: %{origin_nice} %{featurever} Demos
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_demo_rpo %{nil}}
@@ -1713,7 +1722,7 @@ The %{origin_nice} %{featurever} demos.
 %package demo-slowdebug
 Summary: %{origin_nice} %{featurever} Demos %{debug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_demo_rpo -- %{debug_suffix_unquoted}}
@@ -1727,7 +1736,7 @@ The %{origin_nice} %{featurever} demos.
 %package demo-fastdebug
 Summary: %{origin_nice} %{featurever} Demos %{fastdebug_on}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_demo_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1741,7 +1750,7 @@ The %{origin_nice} %{featurever} demos.
 %package src
 Summary: %{origin_nice} %{featurever} Source Bundle
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_src_rpo %{nil}}
@@ -1755,7 +1764,7 @@ class library source code for use by IDE indexers and debuggers.
 %package src-slowdebug
 Summary: %{origin_nice} %{featurever} Source Bundle %{for_debug}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_src_rpo -- %{debug_suffix_unquoted}}
@@ -1769,7 +1778,7 @@ The %{compatiblename}-src-slowdebug sub-package contains the complete %{origin_n
 %package src-fastdebug
 Summary: %{origin_nice} %{featurever} Source Bundle %{for_fastdebug}
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Development/Languages
+Group:   Development/Languages
 %endif
 
 %{java_src_rpo -- %{fastdebug_suffix_unquoted}}
@@ -1783,7 +1792,7 @@ The %{compatiblename}-src-fastdebug sub-package contains the complete %{origin_n
 %package javadoc
 Summary: %{origin_nice} %{featurever} API documentation
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Documentation
+Group:   Documentation
 %endif
 Requires: javapackages-filesystem
 Obsoletes: javadoc-slowdebug < 1:13.0.0.33-1.rolling
@@ -1798,7 +1807,7 @@ The %{origin_nice} %{featurever} API documentation.
 %package javadoc-zip
 Summary: %{origin_nice} %{featurever} API documentation compressed in a single archive
 %if (0%{?rhel} > 0 && 0%{?rhel} <= 8) || (0%{?fedora} >= 0 && 0%{?fedora} < 30)
-Group: Documentation
+Group:   Documentation
 %endif
 Requires: javapackages-filesystem
 Obsoletes: javadoc-zip-slowdebug < 1:13.0.0.33-1.rolling
@@ -1860,19 +1869,6 @@ sh %{SOURCE12} %{top_level_dir_name}
 
 # Patch the JDK
 pushd %{top_level_dir_name}
-# This syntax is deprecated:
-#    %patchN [...]
-# and should be replaced with:
-#    %patch -PN [...]
-# For example:
-#    %patch1001 -p1
-# becomes:
-#    %patch -P1001 -p1
-# The replacement format suggested by recent (circa Fedora 38) RPM
-# deprecation messages:
-#    %patch N [...]
-# is not backward-compatible with prior (circa RHEL-8) versions of
-# rpmbuild.
 %patch -P1 -p1
 %patch -P6 -p1
 # Add crypto policy and FIPS support
@@ -2016,6 +2012,9 @@ export JAVA_HOME=$(pwd)/%{installoutputdir -- ${suffix}}
 $JAVA_HOME/bin/java -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -version
 %endif
 
+# Only test on one architecture (the fastest) for Java only tests
+%ifarch %{jdk_test_arch}
+
 # Check unlimited policy has been used
 $JAVA_HOME/bin/javac -d . %{SOURCE13}
 $JAVA_HOME/bin/java --add-opens java.base/javax.crypto=ALL-UNNAMED TestCryptoLevel
@@ -2032,6 +2031,30 @@ export PROG=$(echo $(basename %{SOURCE15})|sed "s|\.java||")
 export SEC_DEBUG="-Djava.security.debug=properties"
 $JAVA_HOME/bin/java ${SEC_DEBUG} ${PROG} true
 $JAVA_HOME/bin/java ${SEC_DEBUG} -Djava.security.disableSystemPropertiesFile=true ${PROG} false
+
+# Check src.zip has all sources. See RHBZ#1130490
+unzip -l $JAVA_HOME/lib/src.zip | grep 'sun.misc.Unsafe'
+
+# Check class files include useful debugging information
+$JAVA_HOME/bin/javap -l java.lang.Object | grep "Compiled from"
+$JAVA_HOME/bin/javap -l java.lang.Object | grep LineNumberTable
+$JAVA_HOME/bin/javap -l java.lang.Object | grep LocalVariableTable
+
+# Check generated class files include useful debugging information
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep "Compiled from"
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LineNumberTable
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LocalVariableTable
+
+%else
+
+# Just run a basic java -version test on other architectures
+$JAVA_HOME/bin/java -version
+
+%endif
+
+# Check cacerts has no compromised certificates
+$JAVA_HOME/bin/javac -d . %{SOURCE17}
+$JAVA_HOME/bin/java $(echo $(basename %{SOURCE17})|sed "s|\.java||")
 
 # Check java launcher has no SSB mitigation
 if ! nm $JAVA_HOME/bin/java | grep set_speculation ; then true ; else false; fi
@@ -2125,19 +2148,6 @@ EOF
 %ifarch %{gdb_arches}
 grep 'JavaCallWrapper::JavaCallWrapper' gdb.out
 %endif
-
-# Check src.zip has all sources. See RHBZ#1130490
-unzip -l $JAVA_HOME/lib/src.zip | grep 'sun.misc.Unsafe'
-
-# Check class files include useful debugging information
-$JAVA_HOME/bin/javap -l java.lang.Object | grep "Compiled from"
-$JAVA_HOME/bin/javap -l java.lang.Object | grep LineNumberTable
-$JAVA_HOME/bin/javap -l java.lang.Object | grep LocalVariableTable
-
-# Check generated class files include useful debugging information
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep "Compiled from"
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LineNumberTable
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LocalVariableTable
 
 # build cycles check
 done
@@ -2303,7 +2313,7 @@ else
 end
 arg = nil ;  -- it is better to null the arg up, no meter if they exists or not, and use cjc as module in unified way, instead of relaying on "main" method during require "copy_jdk_configs.lua"
 cjc = require "copy_jdk_configs.lua"
-args = {"--currentjvm", "%{uniquesuffix %{nil}}", "--jvmdir", "%{_jvmdir %{nil}}", "--origname", "%{name}", "--origjavaver", "%{javaver}", "--arch", "%{_arch}", "--temp", "%{rpm_state_dir}/%{name}.%{_arch}"}
+args = {"--currentjvm", "%{uniquesuffix %{nil}}", "--jvmdir", "%{_jvmdir}", "--origname", "%{name}", "--origjavaver", "%{javaver}", "--arch", "%{_arch}", "--temp", "%{rpm_state_dir}/%{name}.%{_arch}"}
 cjc.mainProgram(args)
 
 %post
@@ -2500,19 +2510,279 @@ cjc.mainProgram(args)
 %endif
 
 %changelog
-* Thu Nov 19 2026 Jason Rodriguez <jrodriguez@ciq.com> - 1:17.0.13.0.11-3.2
-- Derive portablesuffix and portabledir from the build dist instead of hardcoding el9_2_ciq
-
-* Wed Nov 18 2026 Jason Rodriguez <jrodriguez@ciq.com> - 1:17.0.13.0.11-3.1
-- Fix CVE-2026-114938: rebuild against the java-17-openjdk-portable carrying JDK-8393212
-  (x86_64 Base64 decodeBlock heap overflow); this wrapper only repackages the portable
-
-* Fri Oct 18 2024 Jonathan Dieter <jdieter@ciq.com> - 17.0.13.0.11-3.el9_2
-- Fix build for 9.2 LTS
-
-* Wed Oct 16 2024 Release Engineering <releng@rockylinux.org> - 17.0.13.0.11-3
+* Thu Nov 19 2026 Release Engineering <releng@rockylinux.org> - 1:17.0.21.1.2-2.2
 - Build for Rocky Linux %{rocky} using our own portable
-- Ensure debugedit is found regardless of major
+
+* Mon Nov 16 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.1.2-2.2
+- Set rpmrelease to 2 for PQC signing
+
+* Fri Nov 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.1.2-2.1
+- Bump portablerelease to 2 for new final tarball
+- Update sources to new final tarball for jdk-17.0.21+9 (GA)
+- Update NEWS for new final jdk-17.0.21.1+2 (GA) tarball
+- Synchronize NEWS release notes from private-gnu_andrew-rhel-7.9-vanilla
+- Synchronize java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Thu Nov 12 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.1.2-1.1
+- Update to jdk-17.0.21.1+2 (GA)
+- Add to .gitignore openjdk-17.0.21.1+2.tar.xz
+- Set patchver to 1
+- Set buildver to 2
+- Set rpmrelease to 1
+- Set portablerelease to 1
+- Update sources to openjdk-17.0.21.1+2.tar.xz
+- ** This tarball is embargoed until 2026-11-17 @ 1pm PT. **
+- Set bundled freetype version to 2.15.0
+- Set bundled libpng version to 1.6.59
+- Update NEWS for jdk-17.0.21.1+2 (GA)
+- Set tzdata requires and build requires to 2026f
+- Synchronize java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Thu Nov 12 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-2.1
+- Add CheckCerts.java file
+- Add source line for CheckCerts.java
+- Compile and run CheckCerts.java in check section
+
+* Tue Oct 20 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-2.2
+- Set rpmrelease to 2 for PQC signing
+
+* Tue Oct 20 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-2.1
+- Set portablerelease to 2 for new final portable
+- Set rpmrelease to 1
+- Update sources to new final tarball for jdk-17.0.21+9 (GA)
+- Update NEWS with CVE list
+- Synchronize java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Mon Oct 19 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-1.2
+- Set rpmrelease to 2 for PQC signing
+
+* Mon Oct 19 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-1.1
+- Update to jdk-17.0.21+9 (GA)
+- Add to .gitignore openjdk-17.0.21+9.tar.xz
+- Set updatever to 21
+- Set patchver to 0
+- Set buildver to 9
+- Set rpmrelease to 1
+- Update sources to openjdk-17.0.21+9.tar.xz
+- ** This tarball is embargoed until 2026-10-20 @ 1pm PT. **
+- Update NEWS for jdk-17.0.21+9 (GA)
+- Set fipsver to 028d2d4a596
+- Synchronize java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Set tzdata requires and build requires to 2026e
+
+* Mon Aug 10 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.1.1-1.2
+- Set rpmrelease to 2 for PQC signing
+
+* Fri Aug 07 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.1.1-1.1
+- Update to jdk-17.0.20.1+1 (GA)
+- Add to .gitignore openjdk-17.0.20.1+1.tar.xz
+- Set patchver to 1
+- Set buildver to 1
+- Set rpmrelease to 1
+- Update sources to openjdk-17.0.20.1+1.tar.xz
+- ** This tarball is embargoed until 2026-08-18 @ 1pm PT. **
+- Resolves: RHEL-235614
+- Update NEWS for jdk-17.0.20.1+1 (GA)
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Mon Jul 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.8-1.2
+- Set rpmrelease to 2 for PQC signing
+
+* Mon Jul 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.8-1.1
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Mon Jul 13 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.20.0.8-1.1
+- Sync NEWS from private-gnu_andrew-rhel-8.5-vanilla
+
+* Mon Jul 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.8-1.1
+- Set tzdata requires and build requires to 2026b
+- Set fipsver to 821eb26f706
+- Delete comments about patch macro syntax
+- Set bundled freetype version to 2.14.3
+- Set bundled giflib version to 6.1.3
+- Set bundled harfbuzz version to 14.2.0
+- Set bundled lcms2 version to 2.19.1
+- Set bundled libpng version to 1.6.58
+
+* Mon Jul 13 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.20.0.8-1.1
+- Specify portablerelease and rpmrelease (always 0 for portables) in the Release field (OPENJDK-4876)
+
+* Mon Jul 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.8-1
+- Update to jdk-17.0.20+8 (GA)
+- Add to .gitignore openjdk-17.0.20+8.tar.xz
+- Set updatever to 20
+- Set buildver to 8
+- Update sources to openjdk-17.0.20+8.tar.xz
+- ** This tarball is embargoed until 2026-07-21 @ 1pm PT. **
+- Resolves: RHEL-188875
+
+* Mon Apr 20 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.19.0.10-2
+- Set rpmrelease to 2 for PQC signing
+
+* Thu Apr 16 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.19.0.10-1
+- Update to jdk-17.0.19+10 (GA)
+- Add to .gitignore openjdk-17.0.19+10.tar.xz
+- Set updatever to 19
+- Set buildver to 10
+- Set rpmrelease to 1
+- Update sources to openjdk-17.0.19+10.tar.xz
+- ** This tarball is embargoed until 2026-04-21 @ 1pm PT. **
+- Set tzdata requires and build requires to 2026a
+- Set bundled freetype library version to 2.14.2
+- Set bundled giflib library version to 6.1.2
+- Set bundled harfbuzz library version to 12.3.2
+- Set bundled libpng library version to 1.6.57
+- Set bundled zlib library version to 1.3.2
+- Set fipsver to 62c0f885e30
+- Sync NEWS from openjdk-portable-rhel-8
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Set portablerelease to 1
+- Resolves: RHEL-133292
+- Resolves: RHEL-147350
+- Resolves: RHEL-148408
+- Resolves: RHEL-148987
+- Resolves: RHEL-161296
+- Resolves: RHEL-161445
+- Resolves: RHEL-157135
+
+* Thu Feb 12 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.8-2
+- Set portablerelease to 2
+- Remove test to ensure blocked.certs is valid, done in portable
+- Related: RHEL-122136
+- Related: RHEL-131590
+- Related: RHEL-131601
+- Related: RHEL-139552
+- Related: RHEL-149327
+
+* Wed Feb 11 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.18.0.8-2
+- Add test to ensure blocked.certs is valid (OPENJDK-4362)
+- Restore NEWS file so portable can be rebuilt
+- Resolves: RHEL-149327
+
+* Wed Feb 11 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.8-2
+- Set rpmrelease to 2
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-centos-9
+- Set fipsver to e1780dd5d39
+- Resolves: RHEL-122136
+
+* Fri Jan 16 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.8-1
+- Update to jdk-17.0.18+8 (GA)
+- Add to .gitignore openjdk-17.0.18+8.tar.xz
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Set buildver to 8
+- Set is_ga to 1
+- Update sources to openjdk-17.0.18+8.tar.xz
+- Resolves: RHEL-139552
+- ** This tarball is embargoed until 2026-01-20 @ 1pm PT. **
+
+* Thu Jan 15 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.7-0.1.ea
+- Update to jdk-17.0.18+7 (EA)
+- Add to .gitignore openjdk-17.0.18+7-ea.tar.xz
+- Set updatever to 18
+- Set buildver to 7
+- Set is_ga to 0
+- Update sources to openjdk-17.0.18+7-ea.tar.xz
+- Set bundled libpng version to 1.6.51
+- Resolves: RHEL-131590
+- Resolves: RHEL-131601
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+
+* Thu Oct 16 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.17.0.10-1
+- Update to jdk-17.0.17+10 (GA)
+- Add to .gitignore openjdk-17.0.17+10.tar.xz
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Set updatever to 17
+- Set buildver to 10
+- Set rpmrelease to 1, remove 'must start at 2' comment
+- Set bundled harfbuzz version to 11.2.0
+- Update sources to openjdk-17.0.17+10.tar.xz
+- Resolves: RHEL-119458
+- ** This tarball is embargoed until 2025-10-21 @ 1pm PT. **
+
+* Wed Jul 09 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.16.0.8-2
+- Update to jdk-17.0.16+8
+- Add to .gitignore openjdk-17.0.16+8.tar.xz
+- Set updatever to 16
+- Set buildver to 8
+- Set rpmrelease to 2
+- Update sources to openjdk-17.0.16+8.tar.xz
+- Resolves: RHEL-101788
+- Resolves: RHEL-101795
+- Resolves: RHEL-101796
+- Resolves: RHEL-101797
+- Resolves: RHEL-102283
+- Resolves: RHEL-102286
+- Resolves: RHEL-102285
+- Resolves: RHEL-102284
+- Require tzdata-java 2025b at runtime and for build
+- Set bundled freetype provide version to 2.13.3
+- Set bundled harfbuzz provide version to 10.4.0
+- Set bundled lcms2 provide version to 2.17.0
+- Set bundled libpng provide version to 1.6.47
+- Recommend pipewire
+- Related: RHEL-102667
+- Resolves: RHEL-102669
+- Resolves: RHEL-102670
+- Resolves: RHEL-102672
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- ** This tarball is embargoed until 2025-07-15 @ 1pm PT. **
+
+* Sat Jun 14 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.15.0.6-3
+- Bump release number to appease 9.6-z erratum
+- Related: RHEL-86987
+- Related: RHEL-86630
+
+* Thu Apr 10 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.15.0.6-2
+- Update to jdk-17.0.15+6 (GA)
+- Add to .gitignore openjdk-17.0.15+6.tar.xz
+- Set updatever to 15
+- Set buildver to 6
+- Update sources to openjdk-17.0.15+6.tar.xz
+- Set bundled freetype provide version to 2.13.2
+- Set bundled harfbuzz provide version to 8.2.2
+- Require tzdata-java 2025a at runtime and for build
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Update FIPS patch
+- Resolves: RHEL-86627
+- ** This tarball is embargoed until 2025-04-15 @ 1pm PT. **
+
+* Tue Jan 14 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.14.0.7-2
+- Do not pass nil to _jvmdir macro in cjc logic
+
+* Mon Jan 13 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.14.0.7-2
+- Update to jdk-17.0.14+7 (GA)
+- Add to .gitignore openjdk-17.0.14+7.tar.xz
+- Set buildver to 7
+- Set is_ga to 1
+- Update sources to openjdk-17.0.14+7.tar.xz
+- Sync java-17-openjdk-portable.specfile from openjdk-portable-rhel-8
+- Resolves: RHEL-73981
+- Resolves: RHEL-73559
+- ** This tarball is embargoed until 2025-01-21 @ 1pm PT. **
+
+* Fri Nov 29 2024 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.14.0.1-0.2.ea
+- Limit Java only tests to one architecture using jdk_test_arch
+- OPENJDK-3185
+
+* Fri Nov 29 2024 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.14.0.1-0.2.ea
+- Update to jdk-17.0.14+1 (EA)
+- Add to .gitignore openjdk-17.0.14+1-ea.tar.xz
+- Set updatever to 14
+- Set buildver to 1
+- Set rpmrelease to 2
+- Set is_ga to 0
+- Update sources to openjdk-17.0.14+1-ea.tar.xz
+- Double percent signs consistently throughout comments
+- Set bundled giflib provide version to 5.2.2
+- Set bundled libpng provide version to 1.6.43
+- Warn about bundled provide version bumps and backouts in openjdk_news.sh
+- Remove 0001-8332174-Remove-2-unpaired-RLO-Unicode-characters-in-.patch file
+- Revert: Use component in EPEL and Fedora bug URLs
+
+* Fri Oct 18 2024 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.13.0.11-4
+- Set this to be the default/system JDK providing 'java', 'jre', 'java-devel', etc.
+- Set rpmrelease to 4
+- Resolves: RHEL-63034
 
 * Wed Oct  9 2024 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.13.0.11-3
 - Correct version suffix in "Update to jdk-17.0.13+11 (GA)" changelog entry

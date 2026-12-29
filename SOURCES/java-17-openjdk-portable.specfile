@@ -146,6 +146,8 @@
 %else
 %global gdb_arches %{jit_arches} %{zero_arches}
 %endif
+# Architecture on which we run Java only tests
+%global jdk_test_arch x86_64
 
 # By default, we build a slowdebug build during main build on JIT architectures
 %if %{with slowdebug}
@@ -313,8 +315,8 @@
 # New Version-String scheme-style defines
 %global featurever 17
 %global interimver 0
-%global updatever 13
-%global patchver 0
+%global updatever 21
+%global patchver 1
 # buildjdkver is usually same as %%{featurever},
 # but in time of bootstrap of next jdk, it is featurever-1,
 # and this it is better to change it here, on single place
@@ -345,11 +347,11 @@
 # Define what url should JVM offer in case of a crash report
 # order may be important, epel may have rhel declared
 %if 0%{?epel}
-%global oj_vendor_bug_url  https://bugzilla.redhat.com/enter_bug.cgi?product=Fedora%20EPEL&component=%{component}&version=epel%{epel}
+%global oj_vendor_bug_url  https://bugzilla.redhat.com/enter_bug.cgi?product=Fedora%20EPEL&component=%{name}&version=epel%{epel}
 %else
 %if 0%{?fedora}
 # Does not work for rawhide, keeps the version field empty
-%global oj_vendor_bug_url  https://bugzilla.redhat.com/enter_bug.cgi?product=Fedora&component=%{component}&version=%{fedora}
+%global oj_vendor_bug_url  https://bugzilla.redhat.com/enter_bug.cgi?product=Fedora&component=%{name}&version=%{fedora}
 %else
 %if 0%{?rhel}
 %global oj_vendor_bug_url https://access.redhat.com/support/cases/
@@ -358,12 +360,12 @@
 %endif
 %endif
 %endif
-%global oj_vendor_version (Red_Hat-%{version}-%{rpmrelease})
+%global oj_vendor_version (Red_Hat-%{version}-%{portablerelease})
 
 # Define IcedTea version used for SystemTap tapsets and desktop file
 %global icedteaver      6.0.0pre00-c848b93a8598
 # Define current Git revision for the FIPS support patches
-%global fipsver e893be00150
+%global fipsver 028d2d4a596
 # Define JDK versions
 %global newjavaver %{featurever}.%{interimver}.%{updatever}.%{patchver}
 %global javaver         %{featurever}
@@ -377,8 +379,9 @@
 %global origin_nice     OpenJDK
 %global top_level_dir_name   %{vcstag}
 %global top_level_dir_name_backup %{top_level_dir_name}-backup
-%global buildver 11
-%global rpmrelease      1
+%global buildver 2
+%global portablerelease 2
+%global rpmrelease 0
 #%%global tagsuffix     %%{nil}
 # Priority must be 8 digits in total; up to openjdk 1.8, we were using 18..... so when we moved to 11, we had to add another digit
 %if %is_system_jdk
@@ -428,9 +431,9 @@
 %define uniquesuffix()        %{expand:%{fullversion}.%{_arch}%{?1}}
 # portable only declarations
 %global jreimage                jre
-%define jreportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\)*;portable%{1}.jre;g")
-%define jdkportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\)*;portable%{1}.jdk;g")
-%define staticlibsportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\)*;portable%{1}.static-libs;g")
+%define jreportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\+\\)*;portable%{1}.jre;g")
+%define jdkportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\+\\)*;portable%{1}.jdk;g")
+%define staticlibsportablenameimpl() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\+\\)*;portable%{1}.static-libs;g")
 %define jreportablearchive()  %{expand:%{jreportablenameimpl -- %%{1}}.tar.xz}
 %define jdkportablearchive()  %{expand:%{jdkportablenameimpl -- %%{1}}.tar.xz}
 %define staticlibsportablearchive()  %{expand:%{staticlibsportablenameimpl -- %%{1}}.tar.xz}
@@ -439,9 +442,9 @@
 # Intentionally use jdkportablenameimpl here since we want to have static-libs files overlayed on
 # top of the JDK archive
 %define staticlibsportablename()     %{expand:%{jdkportablenameimpl -- %%{1}}}
-%define docportablename() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\)*;portable.docs;g")
+%define docportablename() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\+\\)*;portable.docs;g")
 %define docportablearchive()  %{docportablename}.tar.xz
-%define miscportablename() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\)*;portable.misc;g")
+%define miscportablename() %(echo %{uniquesuffix ""} | sed "s;el%{rhel}\\(_[0-9]\\+\\)*;portable.misc;g")
 %define miscportablearchive()  %{miscportablename}.tar.xz
 
 #################################################################
@@ -522,7 +525,7 @@ ExcludeArch: %{ix86}
 
 Name:    java-%{javaver}-%{origin}-portable
 Version: %{newjavaver}.%{buildver}
-Release: %{?eaprefix}%{rpmrelease}%{?extraver}%{?dist}
+Release: %{?eaprefix}%{portablerelease}.%{rpmrelease}%{?extraver}%{?dist}
 # java-1.5.0-ibm from jpackage.org set Epoch to 1 for unknown reasons
 # and this change was brought into RHEL-4. java-1.5.0-ibm packages
 # also included the epoch in their virtual provides. This created a
@@ -590,6 +593,9 @@ Source15: TestSecurityProperties.java
 # Ensure vendor settings are correct
 Source16: CheckVendor.java
 
+# Ensure cacerts has no compromised certificates
+Source17: CheckCerts.java
+
 # Ensure translations are available for new timezones
 Source18: TestTranslations.java
 
@@ -606,7 +612,7 @@ Source18: TestTranslations.java
 Patch1:    rh1648242-accessible_toolkit_crash_do_not_break_jvm.patch
 # This patch is almost certainly not needed, but I am keeping it
 # forever because java.security has shipped to customers already, and
-# is marked %config(noreplace).  I do not want to risk
+# is marked %%config(noreplace).  I do not want to risk
 # warnings/confusion/conflict by changing its default contents
 # mid-lifecycle.
 # NSS via SunPKCS11 Provider (commented out due to memory leak).
@@ -619,10 +625,10 @@ Patch6: rh1684077-openjdk_should_depend_on_pcsc-lite-libs_instead_of_pcsc-lite-d
 
 # Crypto policy and FIPS support patches
 # Patch is generated from the fips-17u tree at https://github.com/rh-openjdk/jdk/tree/fips-17u
-# as follows: git diff %%{vcstag} src make test > fips-17u-$(git show -s --format=%h HEAD).patch
+# as follows: git diff %%{vcstag} src make test > fips-17u-$(git show -s --format=%%h HEAD).patch
 # Diff is limited to src and make subdirectories to exclude .github changes
 # The following list is generated by:
-# git log %%{vcstag}.. --no-merges --format=%s --reverse
+# git log %%{vcstag}.. --no-merges --format=%%s --reverse
 # Fixes currently included:
 # PR3183, RH1340845: Support Fedora & RHEL system crypto policy
 # PR3695: Allow system crypto policy enforcement to be toggled on/off
@@ -660,6 +666,7 @@ Patch6: rh1684077-openjdk_should_depend_on_pcsc-lite-libs_instead_of_pcsc-lite-d
 # test/jdk/sun/security/pkcs11/fips/VerifyMissingAttributes.java: fixed jtreg main class (#27)
 # RH1940064: Enable XML Signature provider in FIPS mode (#24)
 # RH2173781: Avoid calling C_GetInfo() too early, before cryptoki is initialized (#26)
+# OPENJDK-4398: Update nss.fips.cfg to grant CKA_SIGN and CKA_ENCRYPT to any CKO_SECRET_KEY (#44)
 Patch1001: fips-%{featurever}u-%{fipsver}.patch
 
 #############################################
@@ -731,7 +738,8 @@ BuildRequires: graphviz
 BuildRequires: pandoc
 %endif
 # cacerts build requirement in portable mode
-BuildRequires: ca-certificates
+# versioned to make sure ca-certificates has compromised certificates removed
+BuildRequires: ca-certificates >= 2026.2.92_v9.0.319-80.3
 # Earlier versions have a bug in tree vectorization on PPC
 BuildRequires: gcc >= 4.8.3-8
 
@@ -750,19 +758,19 @@ BuildRequires: libpng-devel
 BuildRequires: zlib-devel
 %else
 # Version in src/java.desktop/share/native/libfreetype/include/freetype/freetype.h
-Provides: bundled(freetype) = 2.13.2
+Provides: bundled(freetype) = 2.15.0
 # Version in src/java.desktop/share/native/libsplashscreen/giflib/gif_lib.h
-Provides: bundled(giflib) = 5.2.1
+Provides: bundled(giflib) = 6.1.3
 # Version in src/java.desktop/share/native/libharfbuzz/hb-version.h
-Provides: bundled(harfbuzz) = 8.2.2
+Provides: bundled(harfbuzz) = 14.2.0
 # Version in src/java.desktop/share/native/liblcms/lcms2.h
-Provides: bundled(lcms2) = 2.16.0
+Provides: bundled(lcms2) = 2.19.1
 # Version in src/java.desktop/share/native/libjavajpeg/jpeglib.h
 Provides: bundled(libjpeg) = 6b
 # Version in src/java.desktop/share/native/libsplashscreen/libpng/png.h
-Provides: bundled(libpng) = 1.6.40
+Provides: bundled(libpng) = 1.6.59
 # Version in src/java.base/share/native/libzip/zlib/zlib.h
-Provides: bundled(zlib) = 1.3.1
+Provides: bundled(zlib) = 1.3.2
 # We link statically against libstdc++ to increase portability
 BuildRequires: libstdc++-static
 %endif
@@ -962,19 +970,6 @@ sh %{SOURCE12} %{top_level_dir_name}
 
 # Patch the JDK
 pushd %{top_level_dir_name}
-# This syntax is deprecated:
-#    %patchN [...]
-# and should be replaced with:
-#    %patch -PN [...]
-# For example:
-#    %patch1001 -p1
-# becomes:
-#    %patch -P1001 -p1
-# The replacement format suggested by recent (circa Fedora 38) RPM
-# deprecation messages:
-#    %patch N [...]
-# is not backward-compatible with prior (circa RHEL-8) versions of
-# rpmbuild.
 %patch -P1 -p1
 %patch -P6 -p1
 # Add crypto policy and FIPS support
@@ -1144,7 +1139,7 @@ function buildjdk() {
     mkdir -p ${outputdir}
     pushd ${outputdir}
 
-    # Note: zlib and freetype use %{link_type}
+    # Note: zlib and freetype use %%{link_type}
     # rather than ${link_opt} as the system versions
     # are always used in a system_libs build, even
     # for the static library build
@@ -1388,17 +1383,10 @@ function packagejdk() {
     jrearchive=${packagesdir}/%{jreportablearchive -- "$nameSuffix"}
     staticname=%{staticlibsportablename -- "$nameSuffix"}
     staticarchive=${packagesdir}/%{staticlibsportablearchive -- "$nameSuffix"}
-    debugarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.debuginfo"}
-    unstrippedarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.unstripped"}
-    # We only use docs for the release build
-    docname=%{docportablename}
-    docarchive=${packagesdir}/%{docportablearchive}
-    built_doc_archive=jdk-%{filever}%{ea_designator_zip}+%{buildver}%{lts_designator_zip}-docs.zip
-    # These are from the source tree so no debug variants
-    miscname=%{miscportablename}
-    miscarchive=${packagesdir}/%{miscportablearchive}
 
     if [ "x$suffix" = "x" ] ; then
+        unstrippedarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.unstripped"}
+
         # Keep the unstripped version for consumption by RHEL RPMs
         mv %{jdkimage}.unstripped ${jdkname}
         find ${jdkname} -print0 | LC_ALL=C sort -z | tar ${tar_opts} ${unstrippedarchive}
@@ -1412,6 +1400,15 @@ function packagejdk() {
 
     # Release images have external debug symbols
     if [ "x$suffix" = "x" ] ; then
+        debugarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.debuginfo"}
+        # We only use docs for the release build
+        docname=%{docportablename}
+        docarchive=${packagesdir}/%{docportablearchive}
+        built_doc_archive=jdk-%{filever}%{ea_designator_zip}+%{buildver}%{lts_designator_zip}-docs.zip
+        # These are from the source tree so no debug variants
+        miscname=%{miscportablename}
+        miscarchive=${packagesdir}/%{miscportablearchive}
+
         find ${jdkname} -name \*.debuginfo -print0 | LC_ALL=C sort -z | tar ${tar_opts} ${debugarchive}
         genchecksum ${debugarchive}
 
@@ -1551,6 +1548,9 @@ export JAVA_HOME=${top_dir_abs_main_build_path}/images/%{jdkimage}
 $JAVA_HOME/bin/java -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -version
 %endif
 
+# Only test on one architecture (the fastest) for Java only tests
+%ifarch %{jdk_test_arch}
+
 # Check unlimited policy has been used
 $JAVA_HOME/bin/javac -d . %{SOURCE13}
 $JAVA_HOME/bin/java --add-opens java.base/javax.crypto=ALL-UNNAMED TestCryptoLevel
@@ -1573,16 +1573,6 @@ $JAVA_HOME/bin/java ${SEC_DEBUG} -Djava.security.disableSystemPropertiesFile=tru
 $JAVA_HOME/bin/javac -d . %{SOURCE16}
 $JAVA_HOME/bin/java $(echo $(basename %{SOURCE16})|sed "s|\.java||") "%{oj_vendor}" "%{oj_vendor_url}" "%{oj_vendor_bug_url}" "%{oj_vendor_version}"
 
-# Check java launcher has no SSB mitigation
-if ! nm $JAVA_HOME/bin/java | grep set_speculation ; then true ; else false; fi
-
-# Check alt-java launcher has SSB mitigation on supported architectures
-%ifarch %{ssbd_arches}
-nm $JAVA_HOME/bin/%{alt_java_name} | grep set_speculation
-%else
-if ! nm $JAVA_HOME/bin/%{alt_java_name} | grep set_speculation ; then true ; else false; fi
-%endif
-
 %if ! 0%{?flatpak}
 # Check translations are available for new timezones (during flatpak builds, the
 # tzdb.dat used by this test is not where the test expects it, so this is
@@ -1591,6 +1581,45 @@ if ! nm $JAVA_HOME/bin/%{alt_java_name} | grep set_speculation ; then true ; els
 $JAVA_HOME/bin/javac -d . %{SOURCE18}
 $JAVA_HOME/bin/java $(echo $(basename %{SOURCE18})|sed "s|\.java||") JRE
 $JAVA_HOME/bin/java -Djava.locale.providers=CLDR $(echo $(basename %{SOURCE18})|sed "s|\.java||") CLDR
+%endif
+
+# Check blocked.certs is valid (OPENJDK-4362)
+jtreg_test=$(pwd)/%{top_level_dir_name}/test/jdk/sun/security/lib/CheckBlockedCerts.java
+jtreg_dir=$(dirname ${jtreg_test})
+$JAVA_HOME/bin/java --add-exports java.base/sun.security.util=ALL-UNNAMED -Dtest.src=${jtreg_dir} ${jtreg_test}
+
+# Check src.zip has all sources. See RHBZ#1130490
+unzip -l $JAVA_HOME/lib/src.zip | grep 'sun.misc.Unsafe'
+
+# Check class files include useful debugging information
+$JAVA_HOME/bin/javap -l java.lang.Object | grep "Compiled from"
+$JAVA_HOME/bin/javap -l java.lang.Object | grep LineNumberTable
+$JAVA_HOME/bin/javap -l java.lang.Object | grep LocalVariableTable
+
+# Check generated class files include useful debugging information
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep "Compiled from"
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LineNumberTable
+$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LocalVariableTable
+
+%else
+
+# Just run a basic java -version test on other architectures
+$JAVA_HOME/bin/java -version
+
+%endif
+
+# Check cacerts has no compromised certificates
+$JAVA_HOME/bin/javac -d . %{SOURCE17}
+$JAVA_HOME/bin/java $(echo $(basename %{SOURCE17})|sed "s|\.java||")
+
+# Check java launcher has no SSB mitigation
+if ! nm $JAVA_HOME/bin/java | grep set_speculation ; then true ; else false; fi
+
+# Check alt-java launcher has SSB mitigation on supported architectures
+%ifarch %{ssbd_arches}
+nm $JAVA_HOME/bin/%{alt_java_name} | grep set_speculation
+%else
+if ! nm $JAVA_HOME/bin/%{alt_java_name} | grep set_speculation ; then true ; else false; fi
 %endif
 
 %if %{include_staticlibs}
@@ -1673,19 +1702,6 @@ EOF
 grep 'JavaCallWrapper::JavaCallWrapper' gdb.out
 %endif
 
-# Check src.zip has all sources. See RHBZ#1130490
-unzip -l $JAVA_HOME/lib/src.zip | grep 'sun.misc.Unsafe'
-
-# Check class files include useful debugging information
-$JAVA_HOME/bin/javap -l java.lang.Object | grep "Compiled from"
-$JAVA_HOME/bin/javap -l java.lang.Object | grep LineNumberTable
-$JAVA_HOME/bin/javap -l java.lang.Object | grep LocalVariableTable
-
-# Check generated class files include useful debugging information
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep "Compiled from"
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LineNumberTable
-$JAVA_HOME/bin/javap -l java.nio.ByteBuffer | grep LocalVariableTable
-
 # build cycles check
 done
 
@@ -1701,12 +1717,10 @@ for suffix in %{build_loop} ; do
         nameSuffix=`echo "$suffix"| sed s/-/./`
     fi
 
-    # These definitions should match those in installjdk
+    # These definitions should match those in packagejdk
     jdkarchive=${packagesdir}/%{jdkportablearchive -- "$nameSuffix"}
     jrearchive=${packagesdir}/%{jreportablearchive -- "$nameSuffix"}
     staticarchive=${packagesdir}/%{staticlibsportablearchive -- "$nameSuffix"}
-    debugarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.debuginfo"}
-    unstrippedarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.unstripped"}
 
     mkdir -p $RPM_BUILD_ROOT%{_jvmdir}
 
@@ -1721,22 +1735,22 @@ for suffix in %{build_loop} ; do
 %endif
 
     if [ "x$suffix" = "x" ] ; then
+        # These definitions should match those in packagejdk
+        debugarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.debuginfo"}
+        unstrippedarchive=${packagesdir}/%{jdkportablearchive -- "${nameSuffix}.unstripped"}
+        docarchive=${packagesdir}/%{docportablearchive}
+        miscarchive=${packagesdir}/%{miscportablearchive}
+
         mv ${debugarchive} $RPM_BUILD_ROOT%{_jvmdir}/
         mv ${debugarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
         mv ${unstrippedarchive} $RPM_BUILD_ROOT%{_jvmdir}/
         mv ${unstrippedarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
+        mv ${docarchive} $RPM_BUILD_ROOT%{_jvmdir}/
+        mv ${docarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
+        mv ${miscarchive} $RPM_BUILD_ROOT%{_jvmdir}/
+        mv ${miscarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
     fi
 done
-
-# These definitions should match those in installjdk
-# Install outside the loop as there are no debug variants
-docarchive=${packagesdir}/%{docportablearchive}
-miscarchive=${packagesdir}/%{miscportablearchive}
-
-mv ${docarchive} $RPM_BUILD_ROOT%{_jvmdir}/
-mv ${docarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
-mv ${miscarchive} $RPM_BUILD_ROOT%{_jvmdir}/
-mv ${miscarchive}.sha256sum $RPM_BUILD_ROOT%{_jvmdir}/
 
 # To show sha in the build log
 for file in `ls $RPM_BUILD_ROOT%{_jvmdir}/*.sha256sum` ; do
@@ -1755,6 +1769,8 @@ done
 # placeholder
 %endif
 
+%if %{include_normal_build}
+
 %files devel
 %{_jvmdir}/%{jdkportablearchive -- %%{nil}}
 %{_jvmdir}/%{jdkportablearchive -- .debuginfo}
@@ -1770,6 +1786,16 @@ done
 %files unstripped
 %{_jvmdir}/%{jdkportablearchive -- .unstripped}
 %{_jvmdir}/%{jdkportablearchive -- .unstripped}.sha256sum
+
+%files docs
+%{_jvmdir}/%{docportablearchive}
+%{_jvmdir}/%{docportablearchive}.sha256sum
+
+%files misc
+%{_jvmdir}/%{miscportablearchive}
+%{_jvmdir}/%{miscportablearchive}.sha256sum
+
+%endif
 
 %if %{include_debug_build}
 
@@ -1807,15 +1833,295 @@ done
 
 %endif
 
-%files docs
-%{_jvmdir}/%{docportablearchive}
-%{_jvmdir}/%{docportablearchive}.sha256sum
-
-%files misc
-%{_jvmdir}/%{miscportablearchive}
-%{_jvmdir}/%{miscportablearchive}.sha256sum
-
 %changelog
+* Fri Nov 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.1.2-2.0
+- Bump portablerelease to 2 for new final tarball
+- Update sources to new final tarball for jdk-17.0.21+9 (GA)
+- Update NEWS for new final jdk-17.0.21.1+2 (GA) tarball
+- Synchronize NEWS release notes from private-gnu_andrew-rhel-7.9-vanilla
+
+* Thu Nov 12 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.1.2-1.0
+- Update to jdk-17.0.21.1+2 (GA)
+- Add to .gitignore openjdk-17.0.21.1+2.tar.xz
+- Set patchver to 1
+- Set buildver to 2
+- Set portablerelease to 1
+- Update sources to openjdk-17.0.21.1+2.tar.xz
+- ** This tarball is embargoed until 2026-11-17 @ 1pm PT. **
+- Remove jdk8395142-CA-Enhancements.patch
+- Set bundled freetype version to 2.15.0
+- Set bundled libpng version to 1.6.59
+- Update NEWS for jdk-17.0.21.1+2 (GA)
+- Correct ca-certificates build requirement to 2026.2.92_v9.0.319-80.3 for el8_8
+- Eliminate duplicate ca-certificates build requirement lines
+
+* Thu Nov 12 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-3.0
+- Add CheckCerts.java file
+- Add source line for CheckCerts.java
+- Compile and run CheckCerts.java in check section
+- Add build requirement for ca-certificates with compromised certificates removed
+
+* Thu Oct 22 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-3.0
+- Set portablerelease to 3
+- Add JDK-8395142 CA Enhancements patch
+
+* Tue Oct 20 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-2.0
+- Bump rpmrelease to 2 for new final tarball
+- Update sources to new final tarball for jdk-17.0.21+9 (GA)
+- Update NEWS with CVE list
+
+* Mon Oct 19 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.21.0.9-1.0
+- Update to jdk-17.0.21+9 (GA)
+- Add to .gitignore openjdk-17.0.21+9.tar.xz
+- Set updatever to 21
+- Set patchver to 0
+- Set buildver to 9
+- Update sources to openjdk-17.0.21+9.tar.xz
+- ** This tarball is embargoed until 2026-10-20 @ 1pm PT. **
+- Update NEWS for jdk-17.0.21+9 (GA)
+- Set fipsver to 028d2d4a596
+
+* Fri Aug 07 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.1.1-1.0
+- Update to jdk-17.0.20.1+1 (GA)
+- Add to .gitignore openjdk-17.0.20.1+1.tar.xz
+- Set buildver to 1
+- Set is_ga to 1
+- Update sources to openjdk-17.0.20.1+1.tar.xz
+- ** This tarball is embargoed until 2026-08-18 @ 1pm PT. **
+- Update NEWS for jdk-17.0.20.1+1 (GA)
+
+* Thu Aug 06 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.1.0-0.1.0.ea
+- Update to jdk-17.0.20.1+0 (EA)
+- Add to .gitignore openjdk-17.0.20.1+0.tar.xz
+- Set patchver to 1
+- Set buildver to 0
+- Set is_ga to 0
+- Update sources to openjdk-17.0.20.1+0.tar.xz
+
+* Mon Jul 13 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.20.0.8-1.0
+- Update NEWS for jdk-17.0.20+8 (GA)
+
+* Mon Jul 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.8-1.0
+- Update to jdk-17.0.20+8 (GA)
+- Add to .gitignore openjdk-17.0.20+8.tar.xz
+- Set buildver 8
+- Set is_ga to 1
+- Update sources to openjdk-17.0.20+8.tar.xz
+- ** This tarball is embargoed until 2026-07-21 @ 1pm PT. **
+
+* Mon Jul 13 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.20.0.7-0.1.0.ea
+- Specify portablerelease and rpmrelease (always 0 for portables) in the Release field
+- Resolves: OPENJDK-4876
+
+* Wed Jul 08 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.20.0.7-0.1.ea
+- Add NEWS individual note about JDK-8354469
+- Add NEWS individual note about JDK-8372351
+
+* Tue Jul 07 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.20.0.7-0.1.ea
+- Update to jdk-17.0.20+7 (EA)
+- Add to .gitignore openjdk-17.0.20+7-ea.tar.xz
+- Set updatever to 20
+- Set buildver to 7
+- Set is_ga to 0
+- Update sources to openjdk-17.0.20+7-ea.tar.xz
+- Set fipsver to 821eb26f706
+- Delete comments about patch macro syntax
+- Set bundled freetype version to 2.14.3
+- Set bundled giflib version to 6.1.3
+- Set bundled harfbuzz version to 14.2.0
+- Set bundled lcms2 version to 2.19.1
+- Set bundled libpng version to 1.6.58
+- Update NEWS for jdk-17.0.20+7 (EA)
+
+* Fri Apr 17 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.19.0.10-1
+- Set fipsver to 62c0f885e30
+
+* Thu Apr 16 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.19.0.10-1
+- Update to jdk-17.0.19+10 (GA)
+- Add to .gitignore openjdk-17.0.19+10.tar.xz
+- Set updatever to 19
+- Set buildver to 10
+- Set rpmrelease to 1
+- Update sources to openjdk-17.0.19+10.tar.xz
+- ** This tarball is embargoed until 2026-04-21 @ 1pm PT. **
+- Set bundled freetype library version to 2.14.2
+- Set bundled giflib library version to 6.1.2
+- Set bundled harfbuzz library version to 12.3.2
+- Set bundled libpng library version to 1.6.57
+- Set bundled zlib library version to 1.3.2
+- Update NEWS for jdk-17.0.19+10 (GA)
+
+* Wed Feb 11 2026 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.18.0.8-2
+- Add test to ensure blocked.certs is valid (OPENJDK-4362)
+- Handle 'upgrade' as an alternative to 'update' in openjdk_news.sh
+- Add gating scripts to simplify obtaining results and waiving issues
+- Remove 8.2.0-z from tag_rhel_8_public.sh and tag_rhel_8_embargoed.sh
+- Resolves: RHEL-149327
+- Related: RHEL-151197
+
+* Wed Feb 11 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.8-2
+- Set rpmrelease to 2
+- Set fipsver to e1780dd5d39
+- Resolves: RHEL-122136
+
+* Fri Jan 16 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.8-1
+- Update to jdk-17.0.18+8 (GA)
+- Add to .gitignore openjdk-17.0.18+8.tar.xz
+- Set buildver to 8
+- Set is_ga to 1
+- Update sources to openjdk-17.0.18+8.tar.xz
+- ** This tarball is embargoed until 2026-01-20 @ 1pm PT. **
+- Update NEWS for jdk-17.0.18+8 (GA)
+
+* Tue Jan 13 2026 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.18.0.7-0.1.ea
+- Update to jdk-17.0.18+7 (EA)
+- Add to .gitignore openjdk-17.0.18+7-ea.tar.xz
+- Set updatever to 18
+- Set buildver to 7
+- Set is_ga to 0
+- Update sources to openjdk-17.0.18+7-ea.tar.xz
+- Resolves: RHEL-139552
+- Set bundled libpng version to 1.6.51
+- Resolves: RHEL-131590
+- Resolves: RHEL-131601
+- Adjust attributes in nss.fips.cfg.in in fips-17u-df4c415ac9a.patch
+- Related: OPENJDK-4013
+- Related: RHEL-122136
+- Update NEWS for jdk-17.0.18+7 (EA)
+
+* Thu Oct 16 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.17.0.10-1
+- Update NEWS for jdk-17.0.17+10 (GA)
+- Move prior JDK-8309841 release note to appropriate section
+
+* Tue Oct 14 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.17.0.10-1
+- Update to jdk-17.0.17+10 (GA)
+- Add to .gitignore openjdk-17.0.17+10.tar.xz
+- Set buildver to 10
+- Set is_ga to 1
+- Update sources to openjdk-17.0.17+10.tar.xz
+- ** This tarball is embargoed until 2025-10-21 @ 1pm PT. **
+
+* Thu Sep 18 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.17.0.7-0.1.ea
+- Update to jdk-17.0.17+7 (EA)
+- Add to .gitignore openjdk-17.0.17+7-ea.tar.xz
+- Set updatever to 17
+- Set buildver to 7
+- Set is_ga to 0
+- Update sources to openjdk-17.0.17+7-ea.tar.xz
+- Set bundled harfbuzz version to 11.2.0
+- Update NEWS for jdk-17.0.17+7 (EA)
+
+* Mon Jul 21 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.16.0.8-1
+- Synchronize openjdk_news.sh from java-21-openjdk vanilla branch
+- Resolves: OPENJDK-3950
+
+* Wed Jul 09 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.16.0.8-1
+- Update NEWS for jdk-17.0.16+8 (GA)
+
+* Wed Jul 09 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.16.0.8-1
+- Report timezone data (tz) updates in openjdk_news.sh
+- Related: OPENJDK-3950
+
+* Wed Jul 09 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.16.0.8-1
+- Update get_bundle_versions.sh to match other scripts
+- * get_bundle_versions.sh: Add license
+- * get_bundle_versions.sh: Set compile-command in Emacs
+- * get_bundle_versions.sh: Use different error codes for different failures
+- * get_bundle_versions.sh: Remove unneeded '.' in JPEG version
+- * get_bundle_versions.sh: shellcheck: Double-quote variable references (SC2086)
+- * get_bundle_versions.sh: shellcheck: Drop use of cat and pass file to awk directly (SC2002)
+- Add OpenJDK 8u support to get_bundle_versions.sh
+- Print bundle updates and backouts at end of openjdk_news.sh output
+- Refer user to get_bundle_versions.sh when bundle updates are found by openjdk_news.sh
+- Related: OPENJDK-3950
+
+* Wed Jul 09 2025 Antonio Vieiro <avieirov@redhat.com> - 1:17.0.16.0.8-1
+- Add script to obtain bundled library versions from OpenJDK sources
+- Related: OPENJDK-3950
+
+* Wed Jul 09 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.16.0.8-1
+- Update to jdk-17.0.16+8
+- Add to .gitignore openjdk-17.0.16+8.tar.xz
+- Set buildver to 8
+- Set is_ga to 1
+- Update sources to openjdk-17.0.16+8.tar.xz
+- ** This tarball is embargoed until 2025-07-15 @ 1pm PT. **
+
+* Tue Jun 24 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.16.0.7-0.1.ea
+- Update to jdk-17.0.16+7 (EA)
+- Add to .gitignore openjdk-17.0.16+7-ea.tar.xz
+- Set updatever to 16
+- Set buildver to 7
+- Set is_ga to 0
+- Update sources to openjdk-17.0.16+7-ea.tar.xz
+- Set bundled lcms2 version to 2.17.0
+- Set bundled freetype version to 2.13.3
+- Set bundled harfbuzz version to 10.4.0
+- Set bundled libpng version to 1.6.47
+- Update NEWS for jdk-17.0.16+7 (EA)
+
+* Thu Apr 10 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.15.0.6-1
+- Update NEWS for jdk-17.0.15+6 (GA)
+
+* Thu Apr 10 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.15.0.6-1
+- Update to jdk-17.0.15+6 (GA)
+- Add to .gitignore openjdk-17.0.15+6.tar.xz
+- Set buildver to 6
+- Set rpmrelease to 1
+- Set is_ga to 1
+- Update sources to openjdk-17.0.15+6.tar.xz
+- ** This tarball is embargoed until 2025-04-15 @ 1pm PT. **
+
+* Mon Apr  7 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.15.0.5-0.2.ea
+- Add missing jdk-17.0.15+5 (EA) NEWS entries
+- Add release note for JDK-8346587 to NEWS
+- Set rpmrelease to 2
+
+* Sun Apr  6 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.15.0.5-0.1.ea
+- Update FIPS patch
+
+* Fri Apr  4 2025 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.15.0.5-0.1.ea
+- Update NEWS for jdk-17.0.15+5 (EA)
+
+* Fri Apr  4 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.15.0.5-0.1.ea
+- Update to jdk-17.0.15+5 (EA)
+- Add to .gitignore openjdk-17.0.15+5-ea.tar.xz
+- Set updatever to 15
+- Set buildver to 5
+- Set is_ga to 0
+- Update sources to openjdk-17.0.15+5-ea.tar.xz
+
+* Mon Jan 13 2025 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.14.0.7-1
+- Update to jdk-17.0.14+7 (GA)
+- Add to .gitignore openjdk-17.0.14+7.tar.xz
+- Set buildver to 7
+- Set is_ga to 1
+- Update sources to openjdk-17.0.14+7.tar.xz
+- Sync NEWS from private-gnu_andrew-rhel-8.5-vanilla
+- ** This tarball is embargoed until 2025-01-21 @ 1pm PT. **
+
+* Fri Nov 29 2024 Andrew Hughes <gnu.andrew@redhat.com> - 1:17.0.14.0.1-0.1.ea
+- Move unstripped, misc and doc tarball handling into normal build / no suffix blocks
+- Resolves: OPENJDK-3218
+- Limit Java only tests to one architecture using jdk_test_arch
+- Resolves: OPENJDK-3185
+
+* Fri Nov 29 2024 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.14.0.1-0.1.ea
+- Update to jdk-17.0.14+1 (EA)
+- Add to .gitignore openjdk-17.0.14+1-ea.tar.xz
+- Set updatever to 14
+- Set buildver to 1
+- Set is_ga to 0
+- Update sources to openjdk-17.0.14+1-ea.tar.xz
+- Update NEWS for jdk-17.0.14+1 (EA)
+- Double percent signs consistently throughout comments
+- Set bundled giflib provide version to 5.2.2
+- Set bundled libpng provide version to 1.6.43
+- Warn about bundled provide version bumps and backouts in openjdk_news.sh
+- Support two digit suffixes in portablename macro sed expressions
+- Remove 0001-8332174-Remove-2-unpaired-RLO-Unicode-characters-in-.patch file
+- Revert: Use component in EPEL and Fedora bug URLs
+
 * Tue Oct  8 2024 Thomas Fitzsimmons <fitzsim@redhat.com> - 1:17.0.13.0.11-1
 - Update NEWS for jdk-17.0.13+11 (GA)
 
